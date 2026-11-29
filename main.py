@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone
+import time
 from rag import (
     build_sources,
     generate_answer,
@@ -9,7 +10,7 @@ from rag import (
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
 from sqlalchemy import select
 
@@ -71,7 +72,24 @@ class WorkspaceUpdate(BaseModel):
 
 
 class QueryRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1)
+
+    top_k: int = Field(
+        default=5,
+        ge=1,
+        le=20
+    )
+
+    document_ids: list[int] | None = Field(
+        default=None,
+        min_length=1
+    )
+
+    max_distance: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=2.0
+    )
 
 
 # ---------- Authentication Helpers ----------
@@ -459,16 +477,18 @@ def upload_document(
 
 
 
-@app.post("/workspaces/{workspace_id}/query")
-def query_workspace(
+
+
+
+@app.get("/workspaces/{workspace_id}/documents")
+def list_workspace_documents(
     workspace_id: int,
-    query: QueryRequest,
     current_user: User = Depends(get_current_user)
 ):
     db = SessionLocal()
 
     try:
-        # Verify that the authenticated user owns this workspace
+        # Verify workspace ownership
         statement = select(Workspace).where(
             Workspace.id == workspace_id,
             Workspace.owner_id == current_user.id
@@ -482,24 +502,128 @@ def query_workspace(
                 detail="Workspace not found"
             )
 
-        # Semantic retrieval from Chroma
+        # Retrieve documents belonging to workspace
+        statement = select(Document).where(
+            Document.workspace_id == workspace.id
+        ).order_by(Document.id)
+
+        documents = db.scalars(statement).all()
+
+        return {
+            "workspace_id": workspace.id,
+            "total_documents": len(documents),
+            "documents": [
+                {
+                    "document_id": doc.id,
+                    "filename": doc.filename,
+                    "status": doc.status,
+                    "uploaded_at": doc.uploaded_at
+                }
+                for doc in documents
+            ]
+        }
+
+    finally:
+        db.close()
+
+
+
+
+
+
+
+
+
+
+@app.post("/workspaces/{workspace_id}/query")
+def query_workspace(
+    workspace_id: int,
+    query: QueryRequest,
+    current_user: User = Depends(get_current_user)
+):
+    db = SessionLocal()
+
+    try:
+        # 1. Verify workspace ownership
+        statement = select(Workspace).where(
+            Workspace.id == workspace_id,
+            Workspace.owner_id == current_user.id
+        )
+
+        workspace = db.scalar(statement)
+
+        if workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace not found"
+            )
+
+        # 2. Retrieve ready documents
+        document_statement = select(Document.id).where(
+            Document.workspace_id == workspace.id,
+            Document.status == "ready"
+        )
+
+        available_ids = set(
+            db.scalars(document_statement).all()
+        )
+
+        # 3. Validate document selection
+        if query.document_ids is not None:
+
+            requested_ids = set(query.document_ids)
+
+            if not requested_ids.issubset(available_ids):
+                raise HTTPException(
+                    status_code=404,
+                    detail="One or more documents are unavailable"
+                )
+
+            selected_ids = sorted(requested_ids)
+
+        else:
+            selected_ids = sorted(available_ids)
+
+        # 4. Advanced semantic retrieval
+        retrieval_start = time.perf_counter()
+
         chunks = retrieve_chunks(
             question=query.question,
             workspace_id=workspace.id,
-            top_k=3
+            top_k=query.top_k,
+            document_ids=selected_ids,
+            max_distance=query.max_distance
         )
 
-        answer = generate_answer(
-        question=query.question,
-        retrieved_chunks=chunks)
+        print(
+            f"Retrieval time: "
+            f"{time.perf_counter() - retrieval_start:.3f}s"
+        )
 
+        print(f"Retrieved chunks: {len(chunks)}")
+
+        # 5. Generate answer using Gemini
+        generation_start = time.perf_counter()
+
+        answer = generate_answer(
+            question=query.question,
+            retrieved_chunks=chunks
+        )
+
+        print(
+            f"Generation time: "
+            f"{time.perf_counter() - generation_start:.3f}s"
+        )
+
+        # 6. Construct source references
         sources = build_sources(chunks)
 
+        # 7. Return response
         return {
-    "question": query.question,
-    "answer": answer,
-    "sources": sources
-}
+            "question": query.question,
+            "answer": answer,
+            "sources": sources
+        }
 
     finally:
         db.close()
