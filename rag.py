@@ -139,22 +139,45 @@ def ingest_document(
 
 
 
+
 def retrieve_chunks(
     question: str,
     workspace_id: int,
-    top_k: int = 3
+    top_k: int = 3,
+    document_ids: list[int] | None = None,
+    max_distance: float | None = None
 ):
+    if document_ids == []:
+        return []
+
+    # 1. Construct metadata filter
+    where_filter = {
+        "workspace_id": workspace_id
+    }
+
+    if document_ids is not None:
+        where_filter = {
+            "$and": [
+                {"workspace_id": workspace_id},
+                {
+                    "document_id": {
+                        "$in": document_ids
+                    }
+                }
+            ]
+        }
+
+    # 2. Generate question embedding
     query_embedding = embedding_model.encode(
         question,
         normalize_embeddings=True
     ).tolist()
 
+    # 3. Retrieve matching chunks
     results = collection.query(
         query_embeddings=[query_embedding],
         n_results=top_k,
-        where={
-            "workspace_id": workspace_id
-        }
+        where=where_filter
     )
 
     retrieved_chunks = []
@@ -162,12 +185,20 @@ def retrieve_chunks(
     if not results["documents"] or not results["documents"][0]:
         return retrieved_chunks
 
-    for text, metadata, distance in zip(
+    # 4. Process and filter results
+    for chunk_id, text, metadata, distance in zip(
+        results["ids"][0],
         results["documents"][0],
         results["metadatas"][0],
         results["distances"][0]
     ):
+
+        if max_distance is not None:
+            if distance > max_distance:
+                continue
+
         retrieved_chunks.append({
+            "id": chunk_id,
             "text": text,
             "metadata": metadata,
             "distance": distance
