@@ -22,6 +22,11 @@ from pathlib import Path
 import shutil
 import uuid
 
+from research import (
+    summarize_document,
+    compare_documents
+)
+
 
 # ---------- Environment ----------
 
@@ -71,6 +76,7 @@ class WorkspaceUpdate(BaseModel):
     name: str
 
 
+
 class QueryRequest(BaseModel):
     question: str = Field(min_length=1)
 
@@ -89,6 +95,23 @@ class QueryRequest(BaseModel):
         default=None,
         ge=0.0,
         le=2.0
+    )
+
+
+class SummaryRequest(BaseModel):
+    document_id: int = Field(gt=0)
+
+
+class ComparisonRequest(BaseModel):
+
+    document_ids: list[int] = Field(
+        min_length=2,
+        max_length=5
+    )
+
+    focus: str | None = Field(
+        default=None,
+        max_length=1000
     )
 
 
@@ -623,6 +646,169 @@ def query_workspace(
             "question": query.question,
             "answer": answer,
             "sources": sources
+        }
+
+    finally:
+        db.close()
+
+
+
+
+# ---------- Research Tools ----------
+
+@app.post("/workspaces/{workspace_id}/summarize")
+def summarize_workspace_document(
+    workspace_id: int,
+    request: SummaryRequest,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        # 1. Verify workspace ownership
+
+        workspace = db.scalar(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == current_user.id
+            )
+        )
+
+        if workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace not found"
+            )
+
+        # 2. Validate selected document
+
+        document = db.scalar(
+            select(Document).where(
+                Document.id == request.document_id,
+                Document.workspace_id == workspace.id,
+                Document.status == "ready"
+            )
+        )
+
+        if document is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Document unavailable"
+            )
+
+        # 3. Generate document summary
+
+        start_time = time.perf_counter()
+
+        result = summarize_document(
+            workspace_id=workspace.id,
+            document_id=document.id
+        )
+
+        print(
+            f"Summarization time: "
+            f"{time.perf_counter() - start_time:.3f}s"
+        )
+
+        # 4. Return structured response
+
+        return {
+            "workspace_id": workspace.id,
+            "document_id": document.id,
+            "filename": document.filename,
+            **result
+        }
+
+    finally:
+        db.close()
+
+
+
+
+
+
+@app.post("/workspaces/{workspace_id}/compare")
+def compare_workspace_documents(
+    workspace_id: int,
+    request: ComparisonRequest,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        # 1. Verify workspace ownership
+
+        workspace = db.scalar(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == current_user.id
+            )
+        )
+
+        if workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace not found"
+            )
+
+        # 2. Validate distinct document IDs
+
+        selected_ids = list(
+            dict.fromkeys(request.document_ids)
+        )
+
+        if len(selected_ids) < 2:
+            raise HTTPException(
+                status_code=422,
+                detail="Select at least two distinct documents"
+            )
+
+        # 3. Verify document availability
+
+        documents = db.scalars(
+            select(Document).where(
+                Document.workspace_id == workspace.id,
+                Document.id.in_(selected_ids),
+                Document.status == "ready"
+            )
+        ).all()
+
+        available_ids = {
+            document.id for document in documents
+        }
+
+        if set(selected_ids) != available_ids:
+            raise HTTPException(
+                status_code=404,
+                detail="One or more documents are unavailable"
+            )
+
+        # 4. Generate comparison
+
+        start_time = time.perf_counter()
+
+        result = compare_documents(
+            workspace_id=workspace.id,
+            document_ids=selected_ids,
+            focus=request.focus
+        )
+
+        print(
+            f"Comparison time: "
+            f"{time.perf_counter() - start_time:.3f}s"
+        )
+
+        # 5. Return structured response
+
+        return {
+            "workspace_id": workspace.id,
+            "document_ids": selected_ids,
+            "focus": request.focus,
+            **result
         }
 
     finally:
