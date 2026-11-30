@@ -15,7 +15,8 @@ from pwdlib import PasswordHash
 from sqlalchemy import select
 
 from database import SessionLocal
-from models import Document, User, Workspace
+from models import Document, User, Workspace, ResearchNote
+from typing import Literal
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from pathlib import Path
@@ -113,6 +114,51 @@ class ComparisonRequest(BaseModel):
         default=None,
         max_length=1000
     )
+
+
+class NoteSource(BaseModel):
+    document_id: int = Field(gt=0)
+    filename: str = Field(max_length=255)
+    page: int = Field(gt=0)
+    source_number: int | None = Field(default=None, gt=0)
+    chunk_id: str | None = None
+
+
+class NoteCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+
+    content: str = Field(
+        min_length=1,
+        max_length=200_000
+    )
+
+    note_type: Literal[
+        "manual",
+        "answer",
+        "summary",
+        "comparison",
+        "report"
+    ] = "manual"
+
+    sources: list[NoteSource] = Field(
+        default_factory=list,
+        max_length=500
+    )
+
+
+class NoteUpdate(BaseModel):
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    content: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200_000
+    )
+
 
 
 # ---------- Authentication Helpers ----------
@@ -809,6 +855,293 @@ def compare_workspace_documents(
             "document_ids": selected_ids,
             "focus": request.focus,
             **result
+        }
+
+    finally:
+        db.close()
+
+
+
+
+
+# ---------- Research Notebook Helpers ----------
+
+def require_owned_workspace(db, workspace_id, user_id):
+
+    workspace = db.scalar(
+        select(Workspace).where(
+            Workspace.id == workspace_id,
+            Workspace.owner_id == user_id
+        )
+    )
+
+    if workspace is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    return workspace
+
+
+def require_workspace_note(db, workspace_id, note_id):
+
+    note = db.scalar(
+        select(ResearchNote).where(
+            ResearchNote.id == note_id,
+            ResearchNote.workspace_id == workspace_id
+        )
+    )
+
+    if note is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Research note not found"
+        )
+
+    return note
+
+
+def serialize_note(note):
+
+    return {
+        "id": note.id,
+        "workspace_id": note.workspace_id,
+        "title": note.title,
+        "content": note.content,
+        "note_type": note.note_type,
+        "sources": note.sources,
+        "created_at": note.created_at,
+        "updated_at": note.updated_at
+    }
+
+
+def validate_note_sources(db, workspace_id, sources):
+
+    if not sources:
+        return []
+
+    requested_ids = {
+        source.document_id for source in sources
+    }
+
+    documents = db.scalars(
+        select(Document).where(
+            Document.workspace_id == workspace_id,
+            Document.id.in_(requested_ids),
+            Document.status == "ready"
+        )
+    ).all()
+
+    document_map = {
+        document.id: document
+        for document in documents
+    }
+
+    if requested_ids != set(document_map):
+        raise HTTPException(
+            status_code=404,
+            detail="One or more source documents are unavailable"
+        )
+
+    validated_sources = []
+
+    for source in sources:
+
+        data = source.model_dump(exclude_none=True)
+
+        data["filename"] = document_map[
+            source.document_id
+        ].filename
+
+        validated_sources.append(data)
+
+    return validated_sources
+
+
+
+
+
+# ---------- Research Notebook CRUD ----------
+
+@app.post("/workspaces/{workspace_id}/notes", status_code=201)
+def create_research_note(
+    workspace_id: int,
+    request: NoteCreate,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        require_owned_workspace(
+            db, workspace_id, current_user.id
+        )
+
+        sources = validate_note_sources(
+            db, workspace_id, request.sources
+        )
+
+        note = ResearchNote(
+            workspace_id=workspace_id,
+            title=request.title,
+            content=request.content,
+            note_type=request.note_type,
+            sources=sources
+        )
+
+        db.add(note)
+        db.commit()
+        db.refresh(note)
+
+        return serialize_note(note)
+
+    finally:
+        db.close()
+
+
+
+
+
+@app.get("/workspaces/{workspace_id}/notes")
+def list_research_notes(
+    workspace_id: int,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        require_owned_workspace(
+            db, workspace_id, current_user.id
+        )
+
+        notes = db.scalars(
+            select(ResearchNote).where(
+                ResearchNote.workspace_id == workspace_id
+            ).order_by(
+                ResearchNote.updated_at.desc(),
+                ResearchNote.id.desc()
+            )
+        ).all()
+
+        return {
+            "workspace_id": workspace_id,
+            "total_notes": len(notes),
+            "notes": [
+                serialize_note(note)
+                for note in notes
+            ]
+        }
+
+    finally:
+        db.close()
+
+
+
+
+
+@app.get("/workspaces/{workspace_id}/notes/{note_id}")
+def get_research_note(
+    workspace_id: int,
+    note_id: int,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        require_owned_workspace(
+            db, workspace_id, current_user.id
+        )
+
+        note = require_workspace_note(
+            db, workspace_id, note_id
+        )
+
+        return serialize_note(note)
+
+    finally:
+        db.close()
+
+
+
+
+
+@app.patch("/workspaces/{workspace_id}/notes/{note_id}")
+def update_research_note(
+    workspace_id: int,
+    note_id: int,
+    request: NoteUpdate,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        require_owned_workspace(
+            db, workspace_id, current_user.id
+        )
+
+        note = require_workspace_note(
+            db, workspace_id, note_id
+        )
+
+        updates = request.model_dump(
+            exclude_unset=True
+        )
+
+        if not updates or any(
+            value is None for value in updates.values()
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Provide non-null fields to update"
+            )
+
+        for field, value in updates.items():
+            setattr(note, field, value)
+
+        db.commit()
+        db.refresh(note)
+
+        return serialize_note(note)
+
+    finally:
+        db.close()
+
+
+
+
+@app.delete("/workspaces/{workspace_id}/notes/{note_id}")
+def delete_research_note(
+    workspace_id: int,
+    note_id: int,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        require_owned_workspace(
+            db, workspace_id, current_user.id
+        )
+
+        note = require_workspace_note(
+            db, workspace_id, note_id
+        )
+
+        db.delete(note)
+        db.commit()
+
+        return {
+            "message": "Research note deleted",
+            "note_id": note_id
         }
 
     finally:
