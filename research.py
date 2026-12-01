@@ -542,6 +542,17 @@ Rules:
 - Do not combine unrelated numerical metrics.
 - Do not convert ambiguous dates into numerical trends.
 - Every data point must cite supporting source numbers.
+- There are exactly {len(sources)} available sources.
+- Valid source numbers are integers from 1 to {len(sources)}.
+- Copy source numbers directly from the [Source N]
+  markers in the supplied document content.
+- Source numbers are NOT document IDs, page numbers,
+  or chunk indices.
+- Never invent a source number.
+- If a numerical value cannot be supported by a valid
+  source, exclude that value.
+- If fewer than two supported data points remain,
+  return insufficient_data.
 - Return between 2 and 30 meaningful data points.
 - Use bar charts for categorical comparisons.
 - Use line charts for ordered trends.
@@ -641,7 +652,9 @@ def validate_visualization(
 
             if not 1 <= source_number <= source_count:
                 raise ValueError(
-                    "Invalid visualization source reference"
+                    f"Invalid visualization source reference: "
+                    f"{source_number} for '{point.label}'. "
+                    f"Valid sources are 1 to {source_count}."
                 )
 
     if result.chart_type == "pie":
