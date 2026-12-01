@@ -25,7 +25,8 @@ import uuid
 
 from research import (
     summarize_document,
-    compare_documents
+    compare_documents,
+    generate_research_report
 )
 
 
@@ -159,6 +160,19 @@ class NoteUpdate(BaseModel):
         max_length=200_000
     )
 
+
+
+class ReportRequest(BaseModel):
+
+    document_ids: list[int] = Field(
+        min_length=1,
+        max_length=5
+    )
+
+    objective: str = Field(
+        min_length=1,
+        max_length=2000
+    )
 
 
 # ---------- Authentication Helpers ----------
@@ -1069,8 +1083,6 @@ def get_research_note(
 
 
 
-
-
 @app.patch("/workspaces/{workspace_id}/notes/{note_id}")
 def update_research_note(
     workspace_id: int,
@@ -1146,3 +1158,72 @@ def delete_research_note(
 
     finally:
         db.close()
+
+
+
+
+
+# ---------- Research Report Endpoint ----------
+
+@app.post("/workspaces/{workspace_id}/report")
+def generate_workspace_report(
+    workspace_id: int,
+    request: ReportRequest,
+    current_user: User = Depends(get_current_user)
+):
+
+    db = SessionLocal()
+
+    try:
+
+        require_owned_workspace(
+            db, workspace_id, current_user.id
+        )
+
+        document_ids = list(
+            dict.fromkeys(request.document_ids)
+        )
+
+        documents = db.scalars(
+            select(Document).where(
+                Document.workspace_id == workspace_id,
+                Document.id.in_(document_ids),
+                Document.status == "ready"
+            )
+        ).all()
+
+        available_ids = {
+            document.id for document in documents
+        }
+
+        if available_ids != set(document_ids):
+            raise HTTPException(
+                status_code=404,
+                detail="One or more documents are unavailable"
+            )
+
+        start_time = time.perf_counter()
+
+        result = generate_research_report(
+            workspace_id=workspace_id,
+            document_ids=document_ids,
+            objective=request.objective
+        )
+
+        elapsed_time = time.perf_counter() - start_time
+
+        print(
+            f"Report generation time: "
+            f"{elapsed_time:.3f}s"
+        )
+
+        return {
+            "workspace_id": workspace_id,
+            "document_ids": document_ids,
+            "objective": request.objective,
+            **result
+        }
+
+    finally:
+        db.close()
+
