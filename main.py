@@ -23,6 +23,17 @@ from pathlib import Path
 import shutil
 import uuid
 
+
+from redis_service import (
+    redis_health_check,
+    build_cache_key,
+    get_cached_response,
+    set_cached_response,
+    invalidate_workspace_cache,
+    check_rate_limit
+)
+
+
 from research import (
     summarize_document,
     compare_documents,
@@ -260,6 +271,64 @@ def get_current_user(
         db.close()
 
 
+
+# ---------- Redis Integration Helpers ----------
+
+def enforce_rate_limit(user_id: int):
+
+    result = check_rate_limit(user_id)
+
+    if result.get("unavailable"):
+        raise HTTPException(
+            status_code=503,
+            detail="Rate limiting service temporarily unavailable",
+            headers={"Retry-After": "5"}
+        )
+
+    if not result["allowed"]:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many AI requests. Please try again later.",
+            headers={
+                "Retry-After": str(result["retry_after"])
+            }
+        )
+
+
+def prepare_cached_request(
+    user_id: int,
+    workspace_id: int,
+    operation: str,
+    payload: dict
+):
+
+    enforce_rate_limit(user_id)
+
+    cache_key = build_cache_key(
+        user_id=user_id,
+        workspace_id=workspace_id,
+        operation=operation,
+        payload=payload
+    )
+
+    cached = get_cached_response(cache_key)
+
+    if cached is not None:
+        print(f"Cache HIT: {operation}")
+    else:
+        print(f"Cache MISS: {operation}")
+
+    return cache_key, cached
+
+
+def cache_and_return(cache_key, response):
+
+    set_cached_response(cache_key, response)
+
+    return response
+
+
+
 # ---------- Root ----------
 
 @app.get("/")
@@ -466,6 +535,7 @@ def delete_workspace(
 
         db.delete(workspace)
         db.commit()
+        invalidate_workspace_cache(workspace_id)
 
         return {
             "message": "Workspace deleted",
@@ -555,6 +625,8 @@ def upload_document(
             db.commit()
             db.refresh(document)
 
+            invalidate_workspace_cache(workspace_id)
+
         except Exception:
             document.status = "failed"
 
@@ -640,6 +712,7 @@ def list_workspace_documents(
 
 
 
+
 @app.post("/workspaces/{workspace_id}/query")
 def query_workspace(
     workspace_id: int,
@@ -650,12 +723,13 @@ def query_workspace(
 
     try:
         # 1. Verify workspace ownership
-        statement = select(Workspace).where(
-            Workspace.id == workspace_id,
-            Workspace.owner_id == current_user.id
-        )
 
-        workspace = db.scalar(statement)
+        workspace = db.scalar(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == current_user.id
+            )
+        )
 
         if workspace is None:
             raise HTTPException(
@@ -664,6 +738,7 @@ def query_workspace(
             )
 
         # 2. Retrieve ready documents
+
         document_statement = select(Document.id).where(
             Document.workspace_id == workspace.id,
             Document.status == "ready"
@@ -674,6 +749,7 @@ def query_workspace(
         )
 
         # 3. Validate document selection
+
         if query.document_ids is not None:
 
             requested_ids = set(query.document_ids)
@@ -689,7 +765,23 @@ def query_workspace(
         else:
             selected_ids = sorted(available_ids)
 
-        # 4. Advanced semantic retrieval
+        # 4. Rate limiting and cache lookup
+
+        payload = query.model_dump(mode="json")
+        payload["document_ids"] = selected_ids
+
+        cache_key, cached = prepare_cached_request(
+            user_id=current_user.id,
+            workspace_id=workspace.id,
+            operation="query",
+            payload=payload
+        )
+
+        if cached is not None:
+            return cached
+
+        # 5. Advanced retrieval
+
         retrieval_start = time.perf_counter()
 
         chunks = retrieve_chunks(
@@ -707,7 +799,8 @@ def query_workspace(
 
         print(f"Retrieved chunks: {len(chunks)}")
 
-        # 5. Generate answer using Gemini
+        # 6. Generate answer
+
         generation_start = time.perf_counter()
 
         answer = generate_answer(
@@ -720,15 +813,19 @@ def query_workspace(
             f"{time.perf_counter() - generation_start:.3f}s"
         )
 
-        # 6. Construct source references
+        # 7. Construct citations
+
         sources = build_sources(chunks)
 
-        # 7. Return response
-        return {
+        response = {
             "question": query.question,
             "answer": answer,
             "sources": sources
         }
+
+        # 8. Cache and return
+
+        return cache_and_return(cache_key, response)
 
     finally:
         db.close()
@@ -738,19 +835,16 @@ def query_workspace(
 
 # ---------- Research Tools ----------
 
+
 @app.post("/workspaces/{workspace_id}/summarize")
 def summarize_workspace_document(
     workspace_id: int,
     request: SummaryRequest,
     current_user: User = Depends(get_current_user)
 ):
-
     db = SessionLocal()
 
     try:
-
-        # 1. Verify workspace ownership
-
         workspace = db.scalar(
             select(Workspace).where(
                 Workspace.id == workspace_id,
@@ -763,8 +857,6 @@ def summarize_workspace_document(
                 status_code=404,
                 detail="Workspace not found"
             )
-
-        # 2. Validate selected document
 
         document = db.scalar(
             select(Document).where(
@@ -780,7 +872,17 @@ def summarize_workspace_document(
                 detail="Document unavailable"
             )
 
-        # 3. Generate document summary
+        # Redis integration
+
+        cache_key, cached = prepare_cached_request(
+            user_id=current_user.id,
+            workspace_id=workspace.id,
+            operation="summarize",
+            payload=request.model_dump(mode="json")
+        )
+
+        if cached is not None:
+            return cached
 
         start_time = time.perf_counter()
 
@@ -794,17 +896,19 @@ def summarize_workspace_document(
             f"{time.perf_counter() - start_time:.3f}s"
         )
 
-        # 4. Return structured response
-
-        return {
+        response = {
             "workspace_id": workspace.id,
             "document_id": document.id,
             "filename": document.filename,
             **result
         }
 
+        return cache_and_return(cache_key, response)
+
     finally:
         db.close()
+
+
 
 
 
@@ -817,13 +921,9 @@ def compare_workspace_documents(
     request: ComparisonRequest,
     current_user: User = Depends(get_current_user)
 ):
-
     db = SessionLocal()
 
     try:
-
-        # 1. Verify workspace ownership
-
         workspace = db.scalar(
             select(Workspace).where(
                 Workspace.id == workspace_id,
@@ -837,8 +937,6 @@ def compare_workspace_documents(
                 detail="Workspace not found"
             )
 
-        # 2. Validate distinct document IDs
-
         selected_ids = list(
             dict.fromkeys(request.document_ids)
         )
@@ -848,8 +946,6 @@ def compare_workspace_documents(
                 status_code=422,
                 detail="Select at least two distinct documents"
             )
-
-        # 3. Verify document availability
 
         documents = db.scalars(
             select(Document).where(
@@ -869,7 +965,20 @@ def compare_workspace_documents(
                 detail="One or more documents are unavailable"
             )
 
-        # 4. Generate comparison
+        # Redis integration
+
+        payload = request.model_dump(mode="json")
+        payload["document_ids"] = selected_ids
+
+        cache_key, cached = prepare_cached_request(
+            user_id=current_user.id,
+            workspace_id=workspace.id,
+            operation="compare",
+            payload=payload
+        )
+
+        if cached is not None:
+            return cached
 
         start_time = time.perf_counter()
 
@@ -884,17 +993,18 @@ def compare_workspace_documents(
             f"{time.perf_counter() - start_time:.3f}s"
         )
 
-        # 5. Return structured response
-
-        return {
+        response = {
             "workspace_id": workspace.id,
             "document_ids": selected_ids,
             "focus": request.focus,
             **result
         }
 
+        return cache_and_return(cache_key, response)
+
     finally:
         db.close()
+
 
 
 
@@ -1187,17 +1297,16 @@ def delete_research_note(
 
 # ---------- Research Report Endpoint ----------
 
+
 @app.post("/workspaces/{workspace_id}/report")
 def generate_workspace_report(
     workspace_id: int,
     request: ReportRequest,
     current_user: User = Depends(get_current_user)
 ):
-
     db = SessionLocal()
 
     try:
-
         require_owned_workspace(
             db, workspace_id, current_user.id
         )
@@ -1223,6 +1332,21 @@ def generate_workspace_report(
                 status_code=404,
                 detail="One or more documents are unavailable"
             )
+
+        # Redis integration
+
+        payload = request.model_dump(mode="json")
+        payload["document_ids"] = document_ids
+
+        cache_key, cached = prepare_cached_request(
+            user_id=current_user.id,
+            workspace_id=workspace_id,
+            operation="report",
+            payload=payload
+        )
+
+        if cached is not None:
+            return cached
 
         start_time = time.perf_counter()
 
@@ -1239,12 +1363,14 @@ def generate_workspace_report(
             f"{elapsed_time:.3f}s"
         )
 
-        return {
+        response = {
             "workspace_id": workspace_id,
             "document_ids": document_ids,
             "objective": request.objective,
             **result
         }
+
+        return cache_and_return(cache_key, response)
 
     finally:
         db.close()
@@ -1255,17 +1381,16 @@ def generate_workspace_report(
 
 # ---------- Data Visualization Endpoint ----------
 
+
 @app.post("/workspaces/{workspace_id}/visualize")
 def visualize_workspace_data(
     workspace_id: int,
     request: VisualizationRequest,
     current_user: User = Depends(get_current_user)
 ):
-
     db = SessionLocal()
 
     try:
-
         require_owned_workspace(
             db, workspace_id, current_user.id
         )
@@ -1292,10 +1417,24 @@ def visualize_workspace_data(
                 detail="One or more documents are unavailable"
             )
 
+        # Redis integration
+
+        payload = request.model_dump(mode="json")
+        payload["document_ids"] = document_ids
+
+        cache_key, cached = prepare_cached_request(
+            user_id=current_user.id,
+            workspace_id=workspace_id,
+            operation="visualize",
+            payload=payload
+        )
+
+        if cached is not None:
+            return cached
+
         start_time = time.perf_counter()
 
         try:
-
             result = generate_visualization(
                 workspace_id=workspace_id,
                 document_ids=document_ids,
@@ -1319,13 +1458,32 @@ def visualize_workspace_data(
             f"{elapsed_time:.3f}s"
         )
 
-        return {
+        response = {
             "workspace_id": workspace_id,
             "document_ids": document_ids,
             "objective": request.objective,
             **result
         }
 
+        return cache_and_return(cache_key, response)
+
     finally:
         db.close()
 
+
+
+
+
+@app.get("/health/redis")
+def redis_health():
+
+    if not redis_health_check():
+        raise HTTPException(
+            status_code=503,
+            detail="Redis unavailable"
+        )
+
+    return {
+        "service": "redis",
+        "status": "healthy"
+    }
