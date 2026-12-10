@@ -1,9 +1,10 @@
 import os
 
 from dotenv import load_dotenv
-from google import genai
+# from google import genai
+from llm_service import generate_text
 from pypdf import PdfReader
-import chromadb
+import chromadb 
 from sentence_transformers import SentenceTransformer
 
 import re
@@ -13,12 +14,12 @@ from rank_bm25 import BM25Okapi
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+# GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")  
 
-if GEMINI_API_KEY is None:
-    raise RuntimeError("GEMINI_API_KEY is not set")
+# if GEMINI_API_KEY is None:
+#     raise RuntimeError("GEMINI_API_KEY is not set")
 
-llm_client = genai.Client(api_key=GEMINI_API_KEY)
+# llm_client = genai.Client(api_key=GEMINI_API_KEY)
 
 # ---------- Embedding Model ----------
 
@@ -406,13 +407,7 @@ CONTEXT:
 {context}
 """
 
-    response = llm_client.models.generate_content(
-        model="gemini-3.6-flash",
-        contents=prompt
-    )
-
-    return response.text
-
+    return generate_text(prompt)
 
 
 
