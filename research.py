@@ -1,8 +1,10 @@
 
-from rag import collection, llm_client, build_sources
+# from rag import collection, llm_client, build_sources
+from rag import collection, build_sources
+from llm_service import generate_text
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
-from google.genai import types
+# from google.genai import types
 
 
 # ---------- Research Configuration ----------
@@ -201,13 +203,10 @@ DOCUMENT CONTENT:
 {context}
 """
 
-    response = llm_client.models.generate_content(
-        model="gemini-3.6-flash",
-        contents=prompt
-    )
+    response = generate_text(prompt)
 
     return {
-        "summary": response.text,
+        "summary": response,
         "sources": build_research_sources(included_chunks),
         "chunks_used": len(included_chunks),
         "total_chunks": len(chunks),
@@ -316,13 +315,10 @@ DOCUMENT CONTENT:
 {combined_context}
 """
 
-    response = llm_client.models.generate_content(
-        model="gemini-3.6-flash",
-        contents=prompt
-    )
+    response = generate_text(prompt)
 
     return {
-        "comparison": response.text,
+        "comparison": response,
         "sources": build_research_sources(
             all_included_chunks
         ),
@@ -434,21 +430,15 @@ DOCUMENT CONTENT:
 {combined_context}
 """
 
-    response = llm_client.models.generate_content(
-        model="gemini-3.6-flash",
-        contents=prompt
-    )
+    response = generate_text(prompt)
 
     return {
-        "report": response.text,
+        "report": response,
         "sources": build_research_sources(
             all_included_chunks
         ),
         "document_coverage": document_coverage
     }
-
-
-
 
 
 # ---------- Intelligent Data Visualization ----------
@@ -571,18 +561,14 @@ DOCUMENT CONTENT:
 {combined_context}
 """
 
-    response = llm_client.models.generate_content(
-        model="gemini-3.6-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=VisualizationResult
-        )
-    )
+    response = generate_text(
+    prompt,
+    response_schema=VisualizationResult
+)
 
     result = VisualizationResult.model_validate_json(
-        response.text
-    )
+        response
+)
 
     result = validate_visualization(
         result=result,
