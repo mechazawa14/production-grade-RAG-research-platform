@@ -8,3 +8,5 @@ uploads/
 
 # Local Chroma vector database
 chroma_db/
+
+chroma_db_backup_*/

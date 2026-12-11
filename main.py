@@ -42,6 +42,12 @@ from research import (
 )
 
 
+from kafka_service import (
+    publish_ingestion_event,
+    kafka_health_check,
+    KafkaPublishError
+)
+
 # ---------- Environment ----------
 
 load_dotenv()
@@ -546,7 +552,10 @@ def delete_workspace(
         db.close()
 
 
-@app.post("/workspaces/{workspace_id}/documents")
+@app.post(
+    "/workspaces/{workspace_id}/documents",
+    status_code=202
+)
 def upload_document(
     workspace_id: int,
     file: UploadFile = File(...),
@@ -608,48 +617,60 @@ def upload_document(
             workspace_id=workspace.id
         )
 
+        document.status = "queued"
+
         db.add(document)
         db.commit()
         db.refresh(document)
 
+        # Publish document ingestion event
+
         try:
-            chunk_count = ingest_document(
+            event = publish_ingestion_event(
                 document_id=document.id,
-                workspace_id=document.workspace_id,
-                filename=document.filename,
-                file_path=document.file_path
+                workspace_id=workspace_id
             )
 
-            document.status = "ready"
-
-            db.commit()
-            db.refresh(document)
-
-            invalidate_workspace_cache(workspace_id)
-
-        except Exception:
-            document.status = "failed"
-
-            db.commit()
+        except KafkaPublishError as exc:
 
             raise HTTPException(
-                status_code=500,
-                detail="Document processing failed"
-            )
+                status_code=503,
+                detail={
+                    "message": "Ingestion event delivery could not be confirmed",
+                    "document_id": document.id
+                }
+            ) from exc
 
         return {
-    "id": document.id,
-    "filename": document.filename,
-    "content_type": document.content_type,
-    "status": document.status,
-    "workspace_id": document.workspace_id,
-    "uploaded_at": document.uploaded_at,
-    "chunks_created": chunk_count
-}
+            "id": document.id,
+            "filename": document.filename,
+            "content_type": document.content_type,
+            "status": "queued",
+            "workspace_id": workspace_id,
+            "uploaded_at": document.uploaded_at,
+            "event_id": event["event_id"],
+            "message": "Document accepted for background processing"
+        }
 
     finally:
         db.close()
 
+
+
+
+@app.get("/health/kafka")
+def kafka_health():
+
+    if not kafka_health_check():
+        raise HTTPException(
+            status_code=503,
+            detail="Kafka unavailable"
+        )
+
+    return {
+        "service": "kafka",
+        "status": "healthy"
+    }
 
 
 
