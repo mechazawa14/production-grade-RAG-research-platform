@@ -48,6 +48,11 @@ from kafka_service import (
     KafkaPublishError
 )
 
+
+
+from rag import delete_document_chunks
+
+
 # ---------- Environment ----------
 
 load_dotenv()
@@ -518,6 +523,8 @@ def update_workspace(
         db.close()
 
 
+
+
 @app.delete("/workspaces/{workspace_id}")
 def delete_workspace(
     workspace_id: int,
@@ -526,12 +533,14 @@ def delete_workspace(
     db = SessionLocal()
 
     try:
-        statement = select(Workspace).where(
-            Workspace.id == workspace_id,
-            Workspace.owner_id == current_user.id
-        )
+        # 1. Verify ownership and lock workspace
 
-        workspace = db.scalar(statement)
+        workspace = db.scalar(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == current_user.id
+            ).with_for_update()
+        )
 
         if workspace is None:
             raise HTTPException(
@@ -539,17 +548,77 @@ def delete_workspace(
                 detail="Workspace not found"
             )
 
+        # 2. Retrieve workspace documents
+
+        documents = db.scalars(
+            select(Document).where(
+                Document.workspace_id == workspace_id
+            ).with_for_update()
+        ).all()
+
+        # 3. Prevent deletion during active ingestion
+
+        if any(
+            document.status not in ("ready", "failed")
+            for document in documents
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Workspace contains unfinished documents"
+            )
+
+        deleted_count = len(documents)
+
+        # 4. Clean up every document
+
+        for document in documents:
+
+            delete_document_chunks(
+                document_id=document.id,
+                workspace_id=workspace_id
+            )
+
+            Path(document.file_path).unlink(
+                missing_ok=True
+            )
+
+            db.delete(document)
+
+        db.flush()
+
+        # 5. Delete workspace and associated notes
+
         db.delete(workspace)
         db.commit()
+
+        # 6. Invalidate cached responses
+
         invalidate_workspace_cache(workspace_id)
 
         return {
-            "message": "Workspace deleted",
-            "id": workspace_id
+            "message": "Workspace deleted successfully",
+            "id": workspace_id,
+            "documents_deleted": deleted_count
         }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception as exc:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Workspace deletion failed"
+        ) from exc
 
     finally:
         db.close()
+
+
+
+
 
 
 @app.post(
@@ -568,7 +637,7 @@ def upload_document(
         statement = select(Workspace).where(
             Workspace.id == workspace_id,
             Workspace.owner_id == current_user.id
-        )
+        ).with_for_update()
 
         workspace = db.scalar(statement)
 
@@ -727,7 +796,97 @@ def list_workspace_documents(
 
 
 
+@app.delete("/workspaces/{workspace_id}/documents/{document_id}")
+def delete_document(
+    workspace_id: int,
+    document_id: int,
+    current_user: User = Depends(get_current_user)
+):
+    db = SessionLocal()
 
+    try:
+        # 1. Verify workspace ownership
+
+        workspace = db.scalar(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == current_user.id
+            ).with_for_update()
+        )
+
+        if workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace not found"
+            )
+
+        # 2. Verify document belongs to workspace
+
+        document = db.scalar(
+            select(Document).where(
+                Document.id == document_id,
+                Document.workspace_id == workspace_id
+            ).with_for_update()
+        )
+
+        if document is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found"
+            )
+
+        # 3. Prevent deletion during ingestion
+
+        if document.status not in ("ready", "failed"):
+            raise HTTPException(
+                status_code=409,
+                detail="Document is not ready for deletion"
+            )
+
+        filename = document.filename
+        file_path = Path(document.file_path)
+
+        # 4. Remove vector embeddings
+
+        delete_document_chunks(
+            document_id=document_id,
+            workspace_id=workspace_id
+        )
+
+        # 5. Remove stored PDF
+
+        file_path.unlink(missing_ok=True)
+
+        # 6. Remove PostgreSQL metadata
+
+        db.delete(document)
+        db.commit()
+
+        # 7. Invalidate cached research responses
+
+        invalidate_workspace_cache(workspace_id)
+
+        return {
+            "message": "Document deleted successfully",
+            "document_id": document_id,
+            "workspace_id": workspace_id,
+            "filename": filename
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception as exc:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Document deletion failed"
+        ) from exc
+
+    finally:
+        db.close()
 
 
 
