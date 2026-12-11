@@ -30,8 +30,9 @@ embedding_model = SentenceTransformer(
 
 # ---------- Chroma Vector Store ----------
 
-chroma_client = chromadb.PersistentClient(
-    path="chroma_db"
+chroma_client = chromadb.HttpClient(
+    host=os.getenv("CHROMA_HOST", "127.0.0.1"),
+    port=int(os.getenv("CHROMA_PORT", "8001"))
 )
 
 collection = chroma_client.get_or_create_collection(

@@ -128,3 +128,4 @@ yarl==1.25.1
 
 
 redis==8.2.0
+confluent-kafka==2.16.2
