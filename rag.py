@@ -146,6 +146,24 @@ def ingest_document(
 
 
 
+# ---------- Document Vector Deletion ----------
+
+def delete_document_chunks(
+    document_id: int,
+    workspace_id: int
+):
+    collection.delete(
+        where={
+            "$and": [
+                {"document_id": document_id},
+                {"workspace_id": workspace_id}
+            ]
+        }
+    )
+
+
+
+
 # ---------- Hybrid Retrieval Helpers ----------
 
 def tokenize_text(text: str):
