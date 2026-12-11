@@ -51,6 +51,7 @@ from kafka_service import (
 
 
 from rag import delete_document_chunks
+from fastapi.middleware.cors import CORSMiddleware
 
 
 # ---------- Environment ----------
@@ -77,6 +78,18 @@ ALLOWED_CONTENT_TYPES = {
 # ---------- Application ----------
 
 app = FastAPI()
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
 
 password_hash = PasswordHash.recommended()
 
@@ -453,6 +466,41 @@ def create_workspace(
 
     finally:
         db.close()
+
+
+
+
+
+@app.get("/workspaces")
+def list_workspaces(
+    current_user: User = Depends(get_current_user)
+):
+    db = SessionLocal()
+
+    try:
+        workspaces = db.scalars(
+            select(Workspace)
+            .where(Workspace.owner_id == current_user.id)
+            .order_by(Workspace.id.desc())
+        ).all()
+
+        return {
+            "total_workspaces": len(workspaces),
+            "workspaces": [
+                {
+                    "id": workspace.id,
+                    "name": workspace.name,
+                    "owner_id": workspace.owner_id
+                }
+                for workspace in workspaces
+            ]
+        }
+
+    finally:
+        db.close()
+
+
+
 
 
 @app.get("/workspaces/{workspace_id}")
