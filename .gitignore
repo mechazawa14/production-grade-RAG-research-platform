@@ -10,3 +10,4 @@ uploads/
 chroma_db/
 
 chroma_db_backup_*/
+.pytest_cache/
