@@ -1,7 +1,7 @@
 """add users and workspace ownership
 
 Revision ID: f633c7738ed7
-Revises: 
+Revises: 0001_initial_workspaces 
 Create Date: 2026-10-21 21:12:18.901067
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'f633c7738ed7'
-down_revision: Union[str, Sequence[str], None] = None
+down_revision: Union[str, Sequence[str], None] = "0001_initial_workspaces"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
