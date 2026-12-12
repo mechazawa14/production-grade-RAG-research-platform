@@ -11,3 +11,7 @@ chroma_db/
 
 chroma_db_backup_*/
 .pytest_cache/
+
+# Local environment files
+.env.*
+!.env.example
