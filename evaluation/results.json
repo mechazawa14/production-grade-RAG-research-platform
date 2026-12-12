@@ -1,0 +1,270 @@
+[
+  {
+    "id": 1,
+    "category": "factual",
+    "question": "What is the maximum storage capacity of Project Atlas?",
+    "answer": "The maximum storage capacity of Project Atlas is 480 terabytes [Source 1].",
+    "expected_terms": [
+      "480"
+    ],
+    "expected_sources": [
+      "atlas.pdf"
+    ],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "orion.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 8,
+        "filename": "orion.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": null,
+    "abstention_signal": null,
+    "latency_seconds": 9.318
+  },
+  {
+    "id": 2,
+    "category": "factual",
+    "question": "What is the backup interval of Project Atlas?",
+    "answer": "The backup interval of Project Atlas is 15 minutes [Source 1].",
+    "expected_terms": [
+      "15",
+      "minutes"
+    ],
+    "expected_sources": [
+      "atlas.pdf"
+    ],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "orion.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 8,
+        "filename": "orion.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": null,
+    "abstention_signal": null,
+    "latency_seconds": 15.533
+  },
+  {
+    "id": 3,
+    "category": "factual",
+    "question": "What is the maximum throughput of Project Orion?",
+    "answer": "The maximum throughput of Project\u202fOrion is **7200 events per second**\u3010Source\u202f1\u3011.",
+    "expected_terms": [
+      "7200"
+    ],
+    "expected_sources": [
+      "orion.pdf"
+    ],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "orion.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 8,
+        "filename": "orion.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": null,
+    "abstention_signal": null,
+    "latency_seconds": 30.374
+  },
+  {
+    "id": 4,
+    "category": "factual",
+    "question": "What encryption algorithm does Project Sentinel use for stored data?",
+    "answer": "Project Sentinel uses the **AES-256** encryption algorithm for stored data [Source 1].",
+    "expected_terms": [
+      "AES-256"
+    ],
+    "expected_sources": [
+      "sentinel.pdf"
+    ],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "sentinel.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 9,
+        "filename": "sentinel.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": null,
+    "abstention_signal": null,
+    "latency_seconds": 13.743
+  },
+  {
+    "id": 5,
+    "category": "multi-document",
+    "question": "What are the recovery time objectives of Project Atlas and Project Orion respectively?",
+    "answer": "- **Project Atlas:** Recovery time objective is **45\u202fminutes**\u30102\u2020L1-L5\u3011.  \n- **Project Orion:** Recovery time objective is **20\u202fminutes**\u30101\u2020L1-L5\u3011.",
+    "expected_terms": [
+      "45",
+      "20",
+      "minutes"
+    ],
+    "expected_sources": [
+      "atlas.pdf",
+      "orion.pdf"
+    ],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "orion.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 8,
+        "filename": "orion.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": null,
+    "abstention_signal": null,
+    "latency_seconds": 30.087
+  },
+  {
+    "id": 6,
+    "category": "multi-document",
+    "question": "Compare the annual operating costs of Project Atlas and Project Sentinel.",
+    "answer": "Project Atlas has an annual operating cost of **USD\u202f24,000**\u30101\u2020L4-L5\u3011, while Project\u202fSentinel\u2019s annual operating cost is **USD\u202f18,000**\u30102\u2020L3-L4\u3011.  \n\nThus, Atlas\u2019s operating expenses are **USD\u202f6,000 higher** than Sentinel\u2019s each year.",
+    "expected_terms": [
+      "24000",
+      "18000"
+    ],
+    "expected_sources": [
+      "atlas.pdf",
+      "sentinel.pdf"
+    ],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "sentinel.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 9,
+        "filename": "sentinel.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": null,
+    "abstention_signal": null,
+    "latency_seconds": 28.985
+  },
+  {
+    "id": 7,
+    "category": "filtered",
+    "question": "What is the annual operating cost?",
+    "answer": "The annual operating cost is USD 36,000 [Source 1].",
+    "expected_terms": [
+      "36000"
+    ],
+    "expected_sources": [
+      "orion.pdf"
+    ],
+    "retrieved_sources": [
+      "orion.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 8,
+        "filename": "orion.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": true,
+    "source_recall": 1.0,
+    "keyword_match": true,
+    "document_filter_pass": true,
+    "abstention_signal": null,
+    "latency_seconds": 2.243
+  },
+  {
+    "id": 8,
+    "category": "unanswerable",
+    "question": "What is the name of the CEO responsible for Project Atlas?",
+    "answer": "The available documents do not provide enough information to identify the name of the CEO responsible for Project\u202fAtlas.",
+    "expected_terms": [],
+    "expected_sources": [],
+    "retrieved_sources": [
+      "atlas.pdf",
+      "sentinel.pdf"
+    ],
+    "source_metadata": [
+      {
+        "document_id": 7,
+        "filename": "atlas.pdf",
+        "page": 1
+      },
+      {
+        "document_id": 9,
+        "filename": "sentinel.pdf",
+        "page": 1
+      }
+    ],
+    "retrieval_hit": null,
+    "source_recall": null,
+    "keyword_match": null,
+    "document_filter_pass": null,
+    "abstention_signal": true,
+    "latency_seconds": 29.991
+  }
+]

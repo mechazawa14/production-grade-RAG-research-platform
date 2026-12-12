@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# Local uploaded documents
+uploads/
+
+# Local Chroma vector database
+chroma_db/
+
+chroma_db_backup_*/
+.pytest_cache/
+
+# Local environment files
+.env.*
+!.env.example

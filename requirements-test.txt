@@ -1,0 +1,7 @@
+﻿pytest
+pytest-mock
+redis==8.2.0
+python-dotenv
+google-genai
+httpx
+pydantic
