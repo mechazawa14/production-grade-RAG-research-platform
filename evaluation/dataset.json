@@ -1,0 +1,51 @@
+﻿[
+  {
+    "question": "What is the maximum storage capacity of Project Atlas?",
+    "expected_terms": ["480"],
+    "expected_sources": ["atlas.pdf"],
+    "category": "factual"
+  },
+  {
+    "question": "What is the backup interval of Project Atlas?",
+    "expected_terms": ["15", "minutes"],
+    "expected_sources": ["atlas.pdf"],
+    "category": "factual"
+  },
+  {
+    "question": "What is the maximum throughput of Project Orion?",
+    "expected_terms": ["7200"],
+    "expected_sources": ["orion.pdf"],
+    "category": "factual"
+  },
+  {
+    "question": "What encryption algorithm does Project Sentinel use for stored data?",
+    "expected_terms": ["AES-256"],
+    "expected_sources": ["sentinel.pdf"],
+    "category": "factual"
+  },
+  {
+    "question": "What are the recovery time objectives of Project Atlas and Project Orion respectively?",
+    "expected_terms": ["45", "20", "minutes"],
+    "expected_sources": ["atlas.pdf", "orion.pdf"],
+    "category": "multi-document"
+  },
+  {
+    "question": "Compare the annual operating costs of Project Atlas and Project Sentinel.",
+    "expected_terms": ["24000", "18000"],
+    "expected_sources": ["atlas.pdf", "sentinel.pdf"],
+    "category": "multi-document"
+  },
+  {
+    "question": "What is the annual operating cost?",
+    "expected_terms": ["36000"],
+    "expected_sources": ["orion.pdf"],
+    "document_filter": ["orion.pdf"],
+    "category": "filtered"
+  },
+  {
+    "question": "What is the name of the CEO responsible for Project Atlas?",
+    "expected_terms": [],
+    "expected_sources": [],
+    "category": "unanswerable"
+  }
+]
